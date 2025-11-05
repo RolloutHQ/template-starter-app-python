@@ -1,60 +1,112 @@
-# Smart List Demo
+# Rollout Webhooks Demo (Flask + Vite)
 
-This repository contains a lightweight demo stack that pairs a Sinatra-based Ruby API with a React (Vite) frontend. The goal is to keep the backend service simple while enabling the React app to fetch data from it during local development.
+This template pairs a Flask backend with a Vite-powered React UI to exercise Rollout Link, credential management, and webhook subscriptions. The backend proxies Rollout API traffic, manages session-scoped secrets, and captures incoming webhooks so the client can display them.
 
-## Project Layout
+## Project layout
 
-- `backend/` – Sinatra API service exposing the demo API surface
-- `frontend/` – React app bootstrapped with Vite and configured to proxy API calls to the backend during development
-- `backend/.env.example` – template for environment variables required to talk to Rollout
+- `backend/` – Flask API service with session + webhook storage (SQLite)
+- `frontend/` – React app bootstrapped with Vite and `@rollout/link-react`
+- `backend/.env.example` – environment variable template for local development
 
 ## Prerequisites
 
-- Ruby 3.1+ with Bundler
+- Python 3.10+
 - Node.js 18+ with npm
+- Rollout client credentials (client ID & secret)
 
-## Backend (Sinatra)
+## Getting started
+
+### 1. Configure environment
+
+Copy the example file and populate the required values:
 
 ```bash
 cd backend
-bundle install
-# export $(grep -v '^#' .env | xargs) # optional helper once you copy .env.example -> .env
-export ROLLOUT_CLIENT_ID=your_client_id
-export ROLLOUT_CLIENT_SECRET=your_client_secret
-bundle exec ruby app.rb
+cp .env.example .env
 ```
 
-The server listens on `http://127.0.0.1:4567` by default. Available routes:
+At minimum provide:
 
-- `GET /api/health` – health check
-- `GET /api/rollout/token` – returns a short-lived JWT for authenticating Rollout Link
+- `ROLLOUT_CLIENT_ID`, `ROLLOUT_CLIENT_SECRET`
+- `SESSION_SECRET` (use a long random string)
 
-### Optional: Auto-reloading during development
+Optional knobs include:
 
-If you installed the `rerun` gem (included in the Gemfile), you can start the server with automatic reloads on file changes:
+- `ROLLOUT_CONSUMER_KEY` – default consumer key when the UI field is blank (`demo-consumer` by default)
+- `DEFAULT_WEBHOOK_TARGET` – URL Rollout should hit (update when using ngrok)
+- `ALLOWED_ORIGINS` – comma-separated list of origins allowed to call the API (`http://localhost:5173` by default)
+- `ROLLOUT_API_BASE`, `ROLLOUT_CRM_API_BASE` – override Rollout endpoints if needed
+
+Session state and received webhooks persist in SQLite files (`SESSION_DB_PATH`, `WEBHOOK_DB_PATH`, defaulting to `./session-data/...`). The tables are created automatically.
+
+### 2. Run the backend
 
 ```bash
-bundle exec rerun -- ruby app.rb
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python3 app.py
 ```
 
-## Frontend (React + Vite)
+The API listens on `http://127.0.0.1:4567` (configurable via `PORT`).
+
+Key routes:
+
+- `GET /healthz` – health check
+- `GET /rollout-token` – issue Rollout tokens using the credentials from `.env`
+- `GET /api/credentials` – proxy to Rollout credential list
+- `GET /api/webhooks` – list webhook subscriptions for a credential
+- `POST /api/webhooks` – create a webhook subscription
+- `DELETE /api/webhooks/:id` – remove a webhook subscription
+- `POST /webhooks` – ingest Rollout webhook payloads into the local log
+- Session helpers under `/api/session/*` for webhook target and consumer key
+- `GET|DELETE /api/received-webhooks` – view or clear captured webhook payloads
+
+### 3. Run the frontend
 
 ```bash
 cd frontend
 npm install
-npm install @rollout/link-react
 npm run dev
 ```
 
-Vite serves the app on `http://127.0.0.1:5173` by default and proxies `/api` requests to the backend. You can override the proxy target by setting the `BACKEND_URL` environment variable when running Vite, or set `VITE_API_BASE_URL` to make the frontend call a different API URL directly.
+Visit `http://127.0.0.1:5173`. The UI asks for two things:
 
-The frontend fetches credentials directly from Rollout's universal API when booting; override `VITE_ROLLOUT_CREDENTIALS_URL` if you need to target a different environment.
+1. A webhook URL (usually your ngrok tunnel plus `/webhooks`)
+2. A Lofty connection through Rollout Link
 
-## Developing Together
+Once Lofty connects, the UI calls the backend to subscribe the credential to the `peopleCreated` and `peopleUpdated` events and shows any payloads the backend captures.
 
-1. Start the backend server (`bundle exec ruby app.rb`).
-   - Ensure the environment variables `ROLLOUT_CLIENT_ID` and `ROLLOUT_CLIENT_SECRET` are set before launching.
-2. Start the frontend dev server (`npm run dev`).
-3. Visit `http://127.0.0.1:5173` in your browser. The frontend will request a token from `/api/rollout/token`, mount the Rollout Link UI (scoped to the Follow Up Boss Advanced connector), and let you create smart lists against the selected credential.
+## Webhooks in local development
 
-Feel free to expand the Sinatra routes and React components as you iterate on the smart list experience.
+The UI lets you enter a webhook target per browser session. For local testing, expose your backend with a tunnel (for example):
+
+```bash
+ngrok http 4567
+```
+
+Copy the HTTPS URL from ngrok (e.g. `https://abc123.ngrok-free.app`) and append `/webhooks`. Set that URL either:
+
+1. In the “Webhook Target” section of the UI, or
+2. In `.env` as `DEFAULT_WEBHOOK_TARGET`.
+
+Incoming payloads are persisted (up to `MAX_RECEIVED_WEBHOOKS`) and rendered in the “Received Webhook Events” accordion.
+
+## Building for production
+
+Build the client with:
+
+```bash
+cd frontend
+npm run build
+```
+
+This produces `frontend/dist`. Serve it behind your own web server or configure Flask/your hosting platform to serve the static assets. The backend has no build step—deploy it as a standard Flask application after installing `requirements.txt`.
+
+## Useful scripts
+
+- `python3 -m py_compile backend/app.py` – quick syntax check
+- `npm run build` – production build of the React app
+
+Feel free to extend the API surface or UI to cover additional Rollout flows.
