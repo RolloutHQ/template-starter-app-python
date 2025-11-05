@@ -1,0 +1,11 @@
+source "https://rubygems.org"
+
+gem "sinatra"
+gem "rackup"
+gem "puma"
+gem "jwt"
+gem "dotenv", require: false
+
+group :development do
+  gem "rerun"
+end

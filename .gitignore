@@ -1,0 +1,11 @@
+# Node
+frontend/node_modules
+frontend/dist
+
+# Ruby
+backend/vendor
+backend/tmp
+backend/.env
+
+# macOS
+.DS_Store
